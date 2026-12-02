@@ -1,149 +1,164 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <title>Prime HD</title>
-  <link rel="icon" href="https://download.logo.wine/logo/Amazon_Prime/Amazon_Prime-Logo.wine.png">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#000000">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-  <style>
-    html, body {
-      margin: 0;
-      padding: 0;
-      width: 100%;
-      height: 100%;
-      background: #000;
-      overflow: hidden;
-      overscroll-behavior: none;
-      -webkit-tap-highlight-color: transparent;
-      -webkit-user-select: none;
-      user-select: none;
+<title>DRM DASH Player</title>
+
+<script src="https://cdn.jsdelivr.net/npm/shaka-player@5.3.6/dist/shaka-player.compiled.js"></script>
+
+<style>
+    body {
+        background: #111;
+        color: white;
+        font-family: Arial, sans-serif;
+        margin: 0;
+        padding: 20px;
     }
 
-    /* Fills the real visible screen, including mobile browsers with moving address bars */
-    #jwplayerDiv {
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100vh;
-      height: 100dvh;
-      background: #000 url("https://download.logo.wine/logo/Amazon_Prime/Amazon_Prime-Logo.wine.png") center / contain no-repeat;
+    .player-container {
+        max-width: 1000px;
+        margin: 30px auto;
     }
 
-    /* Show the logo before play and while paused */
-    .jw-state-paused .jw-video,
-    .jw-state-idle .jw-video { opacity: 0 !important; }
-
-    /* Force controls hidden while playing and inactive */
-    .jwplayer.jw-state-playing.jw-flag-user-inactive .jw-controlbar,
-    .jwplayer.jw-state-playing.jw-flag-user-inactive .jw-display-icon-container {
-      opacity: 0 !important;
-      visibility: hidden !important;
+    video {
+        width: 100%;
+        background: black;
+        aspect-ratio: 16 / 9;
     }
 
-    #err {
-      display: none;
-      position: fixed;
-      left: 10px; right: 10px;
-      bottom: calc(10px + env(safe-area-inset-bottom, 0px));
-      padding: 10px 14px;
-      background: rgba(180, 0, 0, .9);
-      color: #fff;
-      font: 14px/1.4 sans-serif;
-      border-radius: 6px;
-      z-index: 99999;
-      word-break: break-word;
+    #status {
+        color: #aaa;
+        font-size: 13px;
+        margin-top: 12px;
     }
-  </style>
-
-  <script src="https://content.jwplatform.com/libraries/SAHhwvZq.js"></script>
+</style>
 </head>
+
 <body>
 
-<div id="jwplayerDiv"></div>
-<div id="err"></div>
+<div class="player-container">
+
+    <h3>My DRM Player</h3>
+
+    <video id="video"
+           controls
+           playsinline>
+    </video>
+
+    <div id="status">Initializing player...</div>
+
+</div>
 
 <script>
-  // ===== EDIT THESE =====
-  const WORKER = "https://partt2drrmmtteesstt.exp12mt.workers.dev"; // no trailing slash
-  const ID = "ch1";
-  // ======================
 
-  const player = jwplayer("jwplayerDiv");
+const INIT_URL =
+"https://drmmtestttwhithgithub.exp12mt.workers.dev/init?id=2";
 
-  function showError(msg) {
-    const el = document.getElementById("err");
-    el.textContent = msg;
-    el.style.display = "block";
-    console.error(msg);
-  }
+const video = document.getElementById("video");
+const status = document.getElementById("status");
 
-  function blockVideoTap() {
-    const box = document.getElementById("jwplayerDiv");
+let player;
 
-    // Parts of the player that should react normally
-    const ALLOW = [
-      ".jw-controlbar",
-      ".jw-display-icon-container",
-      ".jw-settings-menu",
-      ".jw-overlay",
-      ".jw-nextup-container",
-      ".jw-skip",
-      ".jw-error-msg"
-    ].join(",");
+function showStatus(message) {
+    status.textContent = message;
+}
 
-    // Tapping the video area never pauses; it only shows/hides the controls
-    const guard = e => {
-      if (e.target.closest && e.target.closest(ALLOW)) return;
-      e.stopPropagation();
-    };
-    ["click", "dblclick", "mouseup", "pointerup", "touchend"].forEach(type =>
-      box.addEventListener(type, guard, true)
-    );
+function normalizeUrl(url) {
+    if (typeof url !== "string" || !url.trim()) {
+        throw new Error("Invalid URL received from worker");
+    }
 
-    // Touch: tap on the video toggles the controls
-    let startX = 0, startY = 0;
-    box.addEventListener("touchstart", e => {
-      startX = e.touches[0].clientX;
-      startY = e.touches[0].clientY;
-    }, { passive: true });
+    // Fix a literal escaped colon if one is present.
+    url = url.replace(/\\:/g, ":");
 
-    box.addEventListener("touchend", e => {
-      if (e.target.closest && e.target.closest(ALLOW)) return;
-      const t = e.changedTouches[0];
-      if (Math.abs(t.clientX - startX) > 10 || Math.abs(t.clientY - startY) > 10) return; // ignore swipes
+    return new URL(url).href;
+}
 
-      const p = box.querySelector(".jwplayer");
-      if (p) p.classList.toggle("jw-flag-user-inactive");
-    }, { passive: true });
-  }
+async function initializePlayer() {
 
-  fetch(`${WORKER}/init?id=${ID}`)
-    .then(async r => {
-      if (!r.ok) throw new Error(r.status + ": " + await r.text());
-      return r.json();
-    })
-    .then(d => {
-      player.setup({
-        file: d.mpd,
-        type: "dash",
-        autostart: true,
-        mute: true,
-        playsinline: true,          // no forced fullscreen on iPhone
-        stretching: "uniform",      // fits any screen without cropping
-        image: "https://download.logo.wine/logo/Amazon_Prime/Amazon_Prime-Logo.wine.png",
-        width: "100%",
-        height: "100%",
-        drm: { widevine: { url: d.license } }
-      });
+    try {
 
-      blockVideoTap();
+        showStatus("Checking browser DRM support...");
 
-      player.on("setupError", e => showError("Setup error: " + e.message));
-      player.on("error", e => showError("Error " + e.code + ": " + e.message));
-    })
-    .catch(e => showError(e.message));
+        // Install Shaka compatibility polyfills.
+        shaka.polyfill.installAll();
+
+        if (!shaka.Player.isBrowserSupported()) {
+            throw new Error("This browser is not supported");
+        }
+
+        // 1. Get MPD and license URLs from your worker.
+        showStatus("Getting stream information...");
+
+        const response = await fetch(INIT_URL, {
+            method: "GET",
+            cache: "no-store"
+        });
+
+        if (!response.ok) {
+            throw new Error(
+                "Worker initialization failed: " + response.status
+            );
+        }
+
+        const data = await response.json();
+
+        const mpdUrl = normalizeUrl(data.mpd);
+        const licenseUrl = normalizeUrl(data.license);
+
+        console.log("MPD received");
+        console.log("License URL received");
+
+        // 2. Create Shaka Player.
+        player = new shaka.Player();
+
+        await player.attach(video);
+
+        // 3. Configure the DRM license server.
+        // This example assumes the MPD uses Widevine.
+        player.configure({
+            drm: {
+                servers: {
+                    "com.widevine.alpha": licenseUrl
+                }
+            }
+        });
+
+        // 4. Listen for player errors.
+        player.addEventListener("error", function(event) {
+
+            console.error("DRM Player Error:", event.detail);
+
+            showStatus(
+                "Playback error: " +
+                event.detail.code
+            );
+
+        });
+
+        // 5. Load the MPD.
+        showStatus("Loading DASH manifest...");
+
+        await player.load(mpdUrl);
+
+        showStatus("Stream loaded. Press play.");
+
+        console.log("Player initialized successfully");
+
+    } catch (error) {
+
+        console.error("Player initialization error:", error);
+
+        showStatus("Error: " + error.message);
+
+    }
+}
+
+initializePlayer();
+
 </script>
 
 </body>
