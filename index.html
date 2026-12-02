@@ -19,6 +19,7 @@
     button { border: 0; border-radius: 8px; padding: 10px 15px; background: #e7eaf0; color: #11151b; font-weight: 650; cursor: pointer; }
     button:disabled { opacity: .55; cursor: wait; }
     .note { margin: 14px 2px 0; color: #9ba4b2; font-size: 13px; line-height: 1.5; }
+    #diagnostics { display: none; margin: 14px 0 0; padding: 12px; border: 1px solid #5a3434; border-radius: 8px; background: #211719; color: #ffdede; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }
   </style>
 </head>
 <body>
@@ -31,7 +32,8 @@
         <button id="retry" type="button" disabled>Retry</button>
       </div>
     </section>
-    <p class="note">Playback requires a browser with Widevine support and permission to access the stream. Use this page over HTTPS or localhost.</p>
+    <pre id="diagnostics" aria-live="polite"></pre>
+    <p class="note">Playback requires a browser with Widevine support and permission to access the stream. Use this page over HTTPS or localhost. Diagnostic output hides URL query tokens.</p>
   </main>
 
   <script>
@@ -43,12 +45,44 @@
     const video = document.getElementById('video');
     const statusEl = document.getElementById('status');
     const retryButton = document.getElementById('retry');
+    const diagnosticsEl = document.getElementById('diagnostics');
 
     let player = null;
     let starting = false;
 
     function setStatus(message) {
       statusEl.textContent = message;
+    }
+
+    function safeUrl(value) {
+      try {
+        const u = new URL(String(value));
+        return u.origin + u.pathname + (u.search ? '?[query hidden]' : '');
+      } catch (_) {
+        return String(value || '');
+      }
+    }
+
+    function showShakaError(error) {
+      const d = Array.isArray(error && error.data) ? error.data : [];
+      const requestTypes = { 0: 'MANIFEST', 1: 'SEGMENT', 2: 'LICENSE', 3: 'APP', 4: 'TIMING', 5: 'SERVER_CERTIFICATE', 6: 'KEY' };
+      const type = Number.isInteger(d[4]) ? (requestTypes[d[4]] || 'TYPE_' + d[4]) : 'unknown';
+      const lines = [
+        'Shaka error: ' + (error && error.code) + ' (' + ((error && error.severity) || 'unknown severity') + ')',
+        'Message: ' + ((error && error.message) || 'No message'),
+        'Failed URL: ' + (d[0] ? safeUrl(d[0]) : 'not supplied'),
+        'HTTP status: ' + (d[1] !== undefined ? d[1] : 'not supplied'),
+        'Request type: ' + type,
+        'Final URL: ' + (d[5] ? safeUrl(d[5]) : 'not supplied'),
+        'Response: ' + (d[2] ? String(d[2]).slice(0, 700) : 'empty or unavailable'),
+        '',
+        'Open browser DevTools → Network and check the failed request for its response headers/body.'
+      ];
+      diagnosticsEl.textContent = lines.join('\n');
+      diagnosticsEl.style.display = 'block';
+      console.error('Full Shaka error object (do not share tokenized URLs publicly):', error);
+      setStatus('Playback failed: HTTP ' + (d[1] !== undefined ? d[1] : 'request error') + ' — see diagnostics below.');
+      retryButton.disabled = false;
     }
 
     function cleanUrl(value, fieldName) {
@@ -97,6 +131,8 @@
       if (starting) return;
       starting = true;
       retryButton.disabled = true;
+      diagnosticsEl.style.display = 'none';
+      diagnosticsEl.textContent = '';
       setStatus('Checking browser support…');
 
       try {
@@ -121,10 +157,7 @@
         await player.attach(video);
 
         player.addEventListener('error', (event) => {
-          const error = event.detail;
-          console.error('Shaka playback error:', error);
-          setStatus('Playback error (' + (error.code || 'unknown') + '): ' + (error.message || 'See browser console for details.'));
-          retryButton.disabled = false;
+          showShakaError(event.detail);
         });
 
         player.configure({
@@ -140,9 +173,13 @@
         setStatus('Stream loaded. Press Play.');
         retryButton.disabled = false;
       } catch (error) {
-        console.error('Player setup failed:', error);
-        setStatus('Could not start playback: ' + error.message);
-        retryButton.disabled = false;
+        if (error && error.code === 1001) {
+          showShakaError(error);
+        } else {
+          console.error('Player setup failed:', error);
+          setStatus('Could not start playback: ' + error.message);
+          retryButton.disabled = false;
+        }
       } finally {
         starting = false;
       }
