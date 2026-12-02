@@ -1,25 +1,52 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <title>Prime HD</title>
   <link rel="icon" href="https://download.logo.wine/logo/Amazon_Prime/Amazon_Prime-Logo.wine.png">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
 
   <style>
-    html, body { margin: 0; height: 100%; background: black; }
-    #jwplayerDiv {
+    html, body {
+      margin: 0;
+      padding: 0;
       width: 100%;
       height: 100%;
-      background: black url("https://download.logo.wine/logo/Amazon_Prime/Amazon_Prime-Logo.wine.png") center / cover no-repeat;
+      background: #000;
+      overflow: hidden;
+      overscroll-behavior: none;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-user-select: none;
+      user-select: none;
     }
+
+    /* Fills the real visible screen, including mobile browsers with moving address bars */
+    #jwplayerDiv {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
+      background: #000 url("https://download.logo.wine/logo/Amazon_Prime/Amazon_Prime-Logo.wine.png") center / contain no-repeat;
+    }
+
+    /* Show the logo before play and while paused */
     .jw-state-paused .jw-video,
     .jw-state-idle .jw-video { opacity: 0 !important; }
+
+    /* Force controls hidden while playing and inactive */
+    .jwplayer.jw-state-playing.jw-flag-user-inactive .jw-controlbar,
+    .jwplayer.jw-state-playing.jw-flag-user-inactive .jw-display-icon-container {
+      opacity: 0 !important;
+      visibility: hidden !important;
+    }
 
     #err {
       display: none;
       position: fixed;
-      left: 10px; right: 10px; bottom: 10px;
+      left: 10px; right: 10px;
+      bottom: calc(10px + env(safe-area-inset-bottom, 0px));
       padding: 10px 14px;
       background: rgba(180, 0, 0, .9);
       color: #fff;
@@ -52,6 +79,46 @@
     console.error(msg);
   }
 
+  function blockVideoTap() {
+    const box = document.getElementById("jwplayerDiv");
+
+    // Parts of the player that should react normally
+    const ALLOW = [
+      ".jw-controlbar",
+      ".jw-display-icon-container",
+      ".jw-settings-menu",
+      ".jw-overlay",
+      ".jw-nextup-container",
+      ".jw-skip",
+      ".jw-error-msg"
+    ].join(",");
+
+    // Tapping the video area never pauses; it only shows/hides the controls
+    const guard = e => {
+      if (e.target.closest && e.target.closest(ALLOW)) return;
+      e.stopPropagation();
+    };
+    ["click", "dblclick", "mouseup", "pointerup", "touchend"].forEach(type =>
+      box.addEventListener(type, guard, true)
+    );
+
+    // Touch: tap on the video toggles the controls
+    let startX = 0, startY = 0;
+    box.addEventListener("touchstart", e => {
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+    }, { passive: true });
+
+    box.addEventListener("touchend", e => {
+      if (e.target.closest && e.target.closest(ALLOW)) return;
+      const t = e.changedTouches[0];
+      if (Math.abs(t.clientX - startX) > 10 || Math.abs(t.clientY - startY) > 10) return; // ignore swipes
+
+      const p = box.querySelector(".jwplayer");
+      if (p) p.classList.toggle("jw-flag-user-inactive");
+    }, { passive: true });
+  }
+
   fetch(`${WORKER}/init?id=${ID}`)
     .then(async r => {
       if (!r.ok) throw new Error(r.status + ": " + await r.text());
@@ -63,11 +130,15 @@
         type: "dash",
         autostart: true,
         mute: true,
+        playsinline: true,          // no forced fullscreen on iPhone
+        stretching: "uniform",      // fits any screen without cropping
         image: "https://download.logo.wine/logo/Amazon_Prime/Amazon_Prime-Logo.wine.png",
         width: "100%",
         height: "100%",
         drm: { widevine: { url: d.license } }
       });
+
+      blockVideoTap();
 
       player.on("setupError", e => showError("Setup error: " + e.message));
       player.on("error", e => showError("Error " + e.code + ": " + e.message));
