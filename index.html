@@ -1,165 +1,155 @@
-
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-<title>DRM DASH Player</title>
-
-<script src="https://cdn.jsdelivr.net/npm/shaka-player@5.3.6/dist/shaka-player.compiled.js"></script>
-
-<style>
-    body {
-        background: #111;
-        color: white;
-        font-family: Arial, sans-serif;
-        margin: 0;
-        padding: 20px;
-    }
-
-    .player-container {
-        max-width: 1000px;
-        margin: 30px auto;
-    }
-
-    video {
-        width: 100%;
-        background: black;
-        aspect-ratio: 16 / 9;
-    }
-
-    #status {
-        color: #aaa;
-        font-size: 13px;
-        margin-top: 12px;
-    }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Widevine DASH Player</title>
+  <script src="https://cdn.jsdelivr.net/npm/shaka-player@5.3.6/dist/shaka-player.compiled.min.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; padding: 28px 16px; background: #101216; color: #f4f5f7; }
+    main { width: min(960px, 100%); margin: 0 auto; }
+    h1 { margin: 0 0 16px; font-size: clamp(20px, 4vw, 28px); }
+    .player { overflow: hidden; border: 1px solid #303640; border-radius: 14px; background: #000; box-shadow: 0 18px 50px #0008; }
+    video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; }
+    .bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px; background: #191d24; }
+    #status { flex: 1; min-width: 220px; color: #c4cad4; font-size: 14px; overflow-wrap: anywhere; }
+    button { border: 0; border-radius: 8px; padding: 10px 15px; background: #e7eaf0; color: #11151b; font-weight: 650; cursor: pointer; }
+    button:disabled { opacity: .55; cursor: wait; }
+    .note { margin: 14px 2px 0; color: #9ba4b2; font-size: 13px; line-height: 1.5; }
+  </style>
 </head>
-
 <body>
+  <main>
+    <h1>Widevine DASH Player</h1>
+    <section class="player" aria-label="Video player">
+      <video id="video" controls playsinline preload="metadata"></video>
+      <div class="bar">
+        <div id="status" role="status" aria-live="polite">Starting player…</div>
+        <button id="retry" type="button" disabled>Retry</button>
+      </div>
+    </section>
+    <p class="note">Playback requires a browser with Widevine support and permission to access the stream. Use this page over HTTPS or localhost.</p>
+  </main>
 
-<div class="player-container">
+  <script>
+    'use strict';
 
-    <h3>My DRM Player</h3>
+    const INIT_URL = 'https://drmmtestttwhithgithub.exp12mt.workers.dev/init?id=2';
+    const WIDEVINE_KEY_SYSTEM = 'com.widevine.alpha';
 
-    <video id="video"
-           controls
-           playsinline>
-    </video>
+    const video = document.getElementById('video');
+    const statusEl = document.getElementById('status');
+    const retryButton = document.getElementById('retry');
 
-    <div id="status">Initializing player...</div>
+    let player = null;
+    let starting = false;
 
-</div>
-
-<script>
-
-const INIT_URL =
-"https://drmmtestttwhithgithub.exp12mt.workers.dev/init?id=2";
-
-const video = document.getElementById("video");
-const status = document.getElementById("status");
-
-let player;
-
-function showStatus(message) {
-    status.textContent = message;
-}
-
-function normalizeUrl(url) {
-    if (typeof url !== "string" || !url.trim()) {
-        throw new Error("Invalid URL received from worker");
+    function setStatus(message) {
+      statusEl.textContent = message;
     }
 
-    // Fix a literal escaped colon if one is present.
-    url = url.replace(/\\:/g, ":");
+    function cleanUrl(value, fieldName) {
+      if (typeof value !== 'string' || !value.trim()) {
+        throw new Error('Worker response is missing a valid "' + fieldName + '" URL.');
+      }
+      // Also tolerate a literal backslash before the colon if the worker emits one.
+      const cleaned = value.trim().replace(/\\:/g, ':');
+      const parsed = new URL(cleaned);
+      if (parsed.protocol !== 'https:') {
+        throw new Error(fieldName + ' URL must use HTTPS.');
+      }
+      return parsed.href;
+    }
 
-    return new URL(url).href;
-}
+    async function getStreamInfo() {
+      const response = await fetch(INIT_URL, {
+        method: 'GET',
+        cache: 'no-store'
+      });
 
-async function initializePlayer() {
+      if (!response.ok) {
+        throw new Error('Initialization endpoint returned HTTP ' + response.status + '.');
+      }
 
-    try {
+      const body = await response.text();
+      let data;
+      try {
+        data = JSON.parse(body);
+      } catch (firstError) {
+        // Fallback for a response containing literal "https\\://" sequences.
+        try {
+          data = JSON.parse(body.replace(/\\:/g, ':'));
+        } catch (secondError) {
+          throw new Error('The initialization endpoint did not return valid JSON.');
+        }
+      }
 
-        showStatus("Checking browser DRM support...");
+      return {
+        mpd: cleanUrl(data.mpd, 'mpd'),
+        license: cleanUrl(data.license, 'license')
+      };
+    }
 
-        // Install Shaka compatibility polyfills.
+    async function startPlayback() {
+      if (starting) return;
+      starting = true;
+      retryButton.disabled = true;
+      setStatus('Checking browser support…');
+
+      try {
+        if (!window.shaka) {
+          throw new Error('Shaka Player did not load. Check your internet connection or CDN access.');
+        }
+
         shaka.polyfill.installAll();
-
         if (!shaka.Player.isBrowserSupported()) {
-            throw new Error("This browser is not supported");
+          throw new Error('This browser does not support the required media features. Try current Chrome or Edge with Widevine enabled.');
         }
 
-        // 1. Get MPD and license URLs from your worker.
-        showStatus("Getting stream information...");
+        setStatus('Requesting stream information…');
+        const stream = await getStreamInfo();
 
-        const response = await fetch(INIT_URL, {
-            method: "GET",
-            cache: "no-store"
-        });
-
-        if (!response.ok) {
-            throw new Error(
-                "Worker initialization failed: " + response.status
-            );
+        if (player) {
+          await player.destroy();
+          player = null;
         }
 
-        const data = await response.json();
-
-        const mpdUrl = normalizeUrl(data.mpd);
-        const licenseUrl = normalizeUrl(data.license);
-
-        console.log("MPD received");
-        console.log("License URL received");
-
-        // 2. Create Shaka Player.
         player = new shaka.Player();
-
         await player.attach(video);
 
-        // 3. Configure the DRM license server.
-        // This example assumes the MPD uses Widevine.
+        player.addEventListener('error', (event) => {
+          const error = event.detail;
+          console.error('Shaka playback error:', error);
+          setStatus('Playback error (' + (error.code || 'unknown') + '): ' + (error.message || 'See browser console for details.'));
+          retryButton.disabled = false;
+        });
+
         player.configure({
-            drm: {
-                servers: {
-                    "com.widevine.alpha": licenseUrl
-                }
+          drm: {
+            servers: {
+              [WIDEVINE_KEY_SYSTEM]: stream.license
             }
+          }
         });
 
-        // 4. Listen for player errors.
-        player.addEventListener("error", function(event) {
-
-            console.error("DRM Player Error:", event.detail);
-
-            showStatus(
-                "Playback error: " +
-                event.detail.code
-            );
-
-        });
-
-        // 5. Load the MPD.
-        showStatus("Loading DASH manifest...");
-
-        await player.load(mpdUrl);
-
-        showStatus("Stream loaded. Press play.");
-
-        console.log("Player initialized successfully");
-
-    } catch (error) {
-
-        console.error("Player initialization error:", error);
-
-        showStatus("Error: " + error.message);
-
+        setStatus('Loading DASH manifest and setting up Widevine…');
+        await player.load(stream.mpd);
+        setStatus('Stream loaded. Press Play.');
+        retryButton.disabled = false;
+      } catch (error) {
+        console.error('Player setup failed:', error);
+        setStatus('Could not start playback: ' + error.message);
+        retryButton.disabled = false;
+      } finally {
+        starting = false;
+      }
     }
-}
 
-initializePlayer();
-
-</script>
-
+    retryButton.addEventListener('click', startPlayback);
+    document.addEventListener('DOMContentLoaded', startPlayback, { once: true });
+  </script>
 </body>
 </html>
