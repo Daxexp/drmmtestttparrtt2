@@ -3,190 +3,226 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <title>Widevine DASH Player</title>
-  <script src="https://cdn.jsdelivr.net/npm/shaka-player@5.3.6/dist/shaka-player.compiled.min.js"></script>
+  <title>JW DASH Player</title>
+
+  <script src="https://content.jwplatform.com/libraries/SAHhwvZq.js"></script>
+
   <style>
-    :root { color-scheme: dark; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
-    * { box-sizing: border-box; }
-    body { margin: 0; min-height: 100vh; padding: 28px 16px; background: #101216; color: #f4f5f7; }
-    main { width: min(960px, 100%); margin: 0 auto; }
-    h1 { margin: 0 0 16px; font-size: clamp(20px, 4vw, 28px); }
-    .player { overflow: hidden; border: 1px solid #303640; border-radius: 14px; background: #000; box-shadow: 0 18px 50px #0008; }
-    video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; }
-    .bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px; background: #191d24; }
-    #status { flex: 1; min-width: 220px; color: #c4cad4; font-size: 14px; overflow-wrap: anywhere; }
-    button { border: 0; border-radius: 8px; padding: 10px 15px; background: #e7eaf0; color: #11151b; font-weight: 650; cursor: pointer; }
-    button:disabled { opacity: .55; cursor: wait; }
-    .note { margin: 14px 2px 0; color: #9ba4b2; font-size: 13px; line-height: 1.5; }
-    #diagnostics { display: none; margin: 14px 0 0; padding: 12px; border: 1px solid #5a3434; border-radius: 8px; background: #211719; color: #ffdede; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }
+    body {
+      max-width: 900px;
+      margin: 30px auto;
+      padding: 0 16px;
+      font-family: Arial, sans-serif;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: end;
+      margin-bottom: 16px;
+    }
+
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-weight: bold;
+    }
+
+    input {
+      box-sizing: border-box;
+      width: 300px;
+      max-width: 90vw;
+      padding: 9px;
+      font: inherit;
+    }
+
+    button {
+      height: 38px;
+      padding: 0 16px;
+      cursor: pointer;
+      font: inherit;
+    }
+
+    #player {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: black;
+    }
+
+    #status {
+      min-height: 24px;
+      margin: 12px 0;
+      font-family: monospace;
+      white-space: pre-wrap;
+    }
   </style>
 </head>
 <body>
-  <main>
-    <h1>Widevine DASH Player</h1>
-    <section class="player" aria-label="Video player">
-      <video id="video" controls playsinline preload="metadata"></video>
-      <div class="bar">
-        <div id="status" role="status" aria-live="polite">Starting player…</div>
-        <button id="retry" type="button" disabled>Retry</button>
-      </div>
-    </section>
-    <pre id="diagnostics" aria-live="polite"></pre>
-    <p class="note">Playback requires a browser with Widevine support and permission to access the stream. Use this page over HTTPS or localhost. Diagnostic output hides URL query tokens.</p>
-  </main>
+  <h1>DASH Player</h1>
+
+  <div class="controls">
+    <label>
+      Worker URL
+      <input
+        id="worker"
+        type="url"
+        value="https://drmmtestttwhithgithub.exp12mt.workers.dev"
+        placeholder="https://worker.example.com"
+      >
+    </label>
+
+    <label>
+      Channel
+      <input
+        id="channel"
+        type="text"
+        inputmode="numeric"
+        value="1"
+        placeholder="Channel number"
+      >
+    </label>
+
+    <button id="play" type="button">Load stream</button>
+  </div>
+
+  <div id="status">Enter the Worker URL and channel, then press Load stream.</div>
+  <div id="player"></div>
 
   <script>
-    'use strict';
+    const workerInput = document.getElementById("worker");
+    const channelInput = document.getElementById("channel");
+    const playButton = document.getElementById("play");
+    const statusElement = document.getElementById("status");
 
-    const INIT_URL = 'https://drmmtestttwhithgithub.exp12mt.workers.dev/init?id=2';
-    const WIDEVINE_KEY_SYSTEM = 'com.widevine.alpha';
-
-    const video = document.getElementById('video');
-    const statusEl = document.getElementById('status');
-    const retryButton = document.getElementById('retry');
-    const diagnosticsEl = document.getElementById('diagnostics');
-
-    let player = null;
-    let starting = false;
+    let jwPlayerInstance = null;
 
     function setStatus(message) {
-      statusEl.textContent = message;
+      statusElement.textContent = message;
     }
 
-    function safeUrl(value) {
-      try {
-        const u = new URL(String(value));
-        return u.origin + u.pathname + (u.search ? '?[query hidden]' : '');
-      } catch (_) {
-        return String(value || '');
-      }
-    }
+    async function loadStream() {
+      const workerUrl = workerInput.value.trim().replace(/\/+$/, "");
+      const channel = channelInput.value.trim();
 
-    function showShakaError(error) {
-      const d = Array.isArray(error && error.data) ? error.data : [];
-      const requestTypes = { 0: 'MANIFEST', 1: 'SEGMENT', 2: 'LICENSE', 3: 'APP', 4: 'TIMING', 5: 'SERVER_CERTIFICATE', 6: 'KEY' };
-      const type = Number.isInteger(d[4]) ? (requestTypes[d[4]] || 'TYPE_' + d[4]) : 'unknown';
-      const lines = [
-        'Shaka error: ' + (error && error.code) + ' (' + ((error && error.severity) || 'unknown severity') + ')',
-        'Message: ' + ((error && error.message) || 'No message'),
-        'Failed URL: ' + (d[0] ? safeUrl(d[0]) : 'not supplied'),
-        'HTTP status: ' + (d[1] !== undefined ? d[1] : 'not supplied'),
-        'Request type: ' + type,
-        'Final URL: ' + (d[5] ? safeUrl(d[5]) : 'not supplied'),
-        'Response: ' + (d[2] ? String(d[2]).slice(0, 700) : 'empty or unavailable'),
-        '',
-        'Open browser DevTools → Network and check the failed request for its response headers/body.'
-      ];
-      diagnosticsEl.textContent = lines.join('\n');
-      diagnosticsEl.style.display = 'block';
-      console.error('Full Shaka error object (do not share tokenized URLs publicly):', error);
-      setStatus('Playback failed: HTTP ' + (d[1] !== undefined ? d[1] : 'request error') + ' — see diagnostics below.');
-      retryButton.disabled = false;
-    }
-
-    function cleanUrl(value, fieldName) {
-      if (typeof value !== 'string' || !value.trim()) {
-        throw new Error('Worker response is missing a valid "' + fieldName + '" URL.');
-      }
-      // Also tolerate a literal backslash before the colon if the worker emits one.
-      const cleaned = value.trim().replace(/\\:/g, ':');
-      const parsed = new URL(cleaned);
-      if (parsed.protocol !== 'https:') {
-        throw new Error(fieldName + ' URL must use HTTPS.');
-      }
-      return parsed.href;
-    }
-
-    async function getStreamInfo() {
-      const response = await fetch(INIT_URL, {
-        method: 'GET',
-        cache: 'no-store'
-      });
-
-      if (!response.ok) {
-        throw new Error('Initialization endpoint returned HTTP ' + response.status + '.');
+      if (!/^https?:\/\//i.test(workerUrl)) {
+        setStatus("Error: Enter a valid HTTP or HTTPS Worker URL.");
+        return;
       }
 
-      const body = await response.text();
-      let data;
-      try {
-        data = JSON.parse(body);
-      } catch (firstError) {
-        // Fallback for a response containing literal "https\\://" sequences.
-        try {
-          data = JSON.parse(body.replace(/\\:/g, ':'));
-        } catch (secondError) {
-          throw new Error('The initialization endpoint did not return valid JSON.');
-        }
+      if (!/^\d{1,6}$/.test(channel)) {
+        setStatus("Error: Channel must contain 1 to 6 digits.");
+        return;
       }
 
-      return {
-        mpd: cleanUrl(data.mpd, 'mpd'),
-        license: cleanUrl(data.license, 'license')
-      };
-    }
+      if (typeof jwplayer !== "function") {
+        setStatus("Error: JW Player failed to load.");
+        return;
+      }
 
-    async function startPlayback() {
-      if (starting) return;
-      starting = true;
-      retryButton.disabled = true;
-      diagnosticsEl.style.display = 'none';
-      diagnosticsEl.textContent = '';
-      setStatus('Checking browser support…');
+      setStatus("Requesting stream information…");
 
       try {
-        if (!window.shaka) {
-          throw new Error('Shaka Player did not load. Check your internet connection or CDN access.');
-        }
+        const initUrl =
+          `${workerUrl}/init?id=${encodeURIComponent(channel)}`;
 
-        shaka.polyfill.installAll();
-        if (!shaka.Player.isBrowserSupported()) {
-          throw new Error('This browser does not support the required media features. Try current Chrome or Edge with Widevine enabled.');
-        }
-
-        setStatus('Requesting stream information…');
-        const stream = await getStreamInfo();
-
-        if (player) {
-          await player.destroy();
-          player = null;
-        }
-
-        player = new shaka.Player();
-        await player.attach(video);
-
-        player.addEventListener('error', (event) => {
-          showShakaError(event.detail);
+        const response = await fetch(initUrl, {
+          method: "GET",
+          headers: {
+            "Accept": "application/json"
+          }
         });
 
-        player.configure({
+        const text = await response.text();
+
+        if (!response.ok) {
+          throw new Error(
+            `Worker returned HTTP ${response.status}: ${text}`
+          );
+        }
+
+        let config;
+        try {
+          config = JSON.parse(text);
+        } catch {
+          throw new Error("Worker did not return valid JSON.");
+        }
+
+        if (!config.mpd || !config.license) {
+          throw new Error(
+            "Worker response must contain both mpd and license URLs."
+          );
+        }
+
+        if (jwPlayerInstance) {
+          jwPlayerInstance.remove();
+          jwPlayerInstance = null;
+        }
+
+        jwPlayerInstance = jwplayer("player").setup({
+          width: "100%",
+          aspectratio: "16:9",
+          autostart: false,
+          muted: false,
+          preload: "metadata",
+
+          sources: [{
+            file: config.mpd,
+            type: "dash"
+          }],
+
           drm: {
-            servers: {
-              [WIDEVINE_KEY_SYSTEM]: stream.license
+            widevine: {
+              url: config.license,
+              "withCredentials": false
             }
           }
         });
 
-        setStatus('Loading DASH manifest and setting up Widevine…');
-        await player.load(stream.mpd);
-        setStatus('Stream loaded. Press Play.');
-        retryButton.disabled = false;
+        jwPlayerInstance.on("ready", () => {
+          setStatus("Player ready.");
+        });
+
+        jwPlayerInstance.on("play", () => {
+          setStatus("Playing.");
+        });
+
+        jwPlayerInstance.on("complete", () => {
+          setStatus("Playback complete.");
+        });
+
+        jwPlayerInstance.on("pause", () => {
+          setStatus("Paused.");
+        });
+
+        jwPlayerInstance.on("setupError", event => {
+          console.error("JW setupError:", event);
+          setStatus(
+            `Setup error: ${event.message || "Unable to initialize the player"}`
+          );
+        });
+
+        jwPlayerInstance.on("error", event => {
+          console.error("JW error:", event);
+          setStatus(
+            `Playback error: ${event.message || "Check the browser console"}`
+          );
+        });
+
       } catch (error) {
-        if (error && error.code === 1001) {
-          showShakaError(error);
-        } else {
-          console.error('Player setup failed:', error);
-          setStatus('Could not start playback: ' + error.message);
-          retryButton.disabled = false;
-        }
-      } finally {
-        starting = false;
+        console.error(error);
+        setStatus(`Error: ${error.message}`);
       }
     }
 
-    retryButton.addEventListener('click', startPlayback);
-    document.addEventListener('DOMContentLoaded', startPlayback, { once: true });
+    playButton.addEventListener("click", loadStream);
+
+    channelInput.addEventListener("keydown", event => {
+      if (event.key === "Enter") {
+        loadStream();
+      }
+    });
   </script>
 </body>
 </html>
