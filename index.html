@@ -3,226 +3,538 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JW DASH Player</title>
-
-  <script src="https://content.jwplatform.com/libraries/SAHhwvZq.js"></script>
-
+  <meta name="color-scheme" content="dark">
+  <title>Current Programme TV Player</title>
+  <script src="https://cdn.dashjs.org/latest/modern/umd/dash.all.min.js"></script>
   <style>
-    body {
-      max-width: 900px;
-      margin: 30px auto;
-      padding: 0 16px;
-      font-family: Arial, sans-serif;
-    }
-
-    .controls {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      align-items: end;
-      margin-bottom: 16px;
-    }
-
-    label {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-      font-weight: bold;
-    }
-
-    input {
-      box-sizing: border-box;
-      width: 300px;
-      max-width: 90vw;
-      padding: 9px;
-      font: inherit;
-    }
-
-    button {
-      height: 38px;
-      padding: 0 16px;
-      cursor: pointer;
-      font: inherit;
-    }
-
-    #player {
-      width: 100%;
-      aspect-ratio: 16 / 9;
-      background: black;
-    }
-
-    #status {
-      min-height: 24px;
-      margin: 12px 0;
-      font-family: monospace;
-      white-space: pre-wrap;
-    }
+    :root { color-scheme: dark; --bg:#0b1020; --panel:#121a2d; --panel2:#18233a; --line:#26344e; --text:#edf3ff; --muted:#a6b4ca; --accent:#71a7ff; --danger:#ffb3a8; --good:#8be0b0; }
+    * { box-sizing:border-box }
+    body { margin:0; background:radial-gradient(ellipse at top left,#142342 0%,var(--bg) 52%); color:var(--text); font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; min-height:100vh }
+    .shell { max-width:1440px; margin:0 auto; padding:24px }
+    header { display:flex; gap:18px; justify-content:space-between; align-items:flex-end; margin-bottom:20px; flex-wrap:wrap }
+    h1 { font-size:clamp(24px,4vw,34px); margin:0 0 4px; letter-spacing:-.03em }
+    .sub { color:var(--muted); margin:0 }
+    .connection { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:18px }
+    input,select,button { font:inherit }
+    input,select { background:#0b1325; color:var(--text); border:1px solid var(--line); border-radius:9px; padding:11px 12px; min-width:0 }
+    #workerUrl { flex:1 1 420px }
+    button { border:1px solid var(--line); background:var(--panel2); color:var(--text); padding:10px 14px; border-radius:9px; cursor:pointer; transition:.15s ease }
+    button:hover { border-color:var(--accent); transform:translateY(-1px) }
+    button.primary { background:#2865c8; border-color:#3978df; font-weight:650 }
+    button:disabled { opacity:.5; cursor:not-allowed; transform:none }
+    .notice { padding:12px 14px; border:1px solid #6f5530; color:#ffe3b0; background:#332718; border-radius:10px; margin:0 0 18px }
+    .layout { display:grid; grid-template-columns:minmax(260px,350px) minmax(0,1fr); gap:18px; align-items:start }
+    .panel { background:rgba(18,26,45,.94); border:1px solid var(--line); border-radius:15px; overflow:hidden }
+    .panel-head { padding:14px; border-bottom:1px solid var(--line); display:flex; gap:10px; flex-wrap:wrap; align-items:center }
+    .panel-head input { flex:1 1 150px; width:100% }
+    #channelCount { color:var(--muted); font-size:13px; margin-left:auto }
+    #channels { max-height:72vh; overflow:auto; padding:8px }
+    .channel { display:flex; width:100%; gap:11px; align-items:center; text-align:left; border:1px solid transparent; background:transparent; padding:9px; margin:2px 0; border-radius:10px }
+    .channel:hover { background:#1b2943; border-color:#304361 }
+    .channel.active { background:#1d355b; border-color:#477cc6 }
+    .logo { width:46px; height:46px; border-radius:8px; object-fit:contain; background:#f5f7fb; flex:none; padding:3px }
+    .channel-name { display:block; font-weight:650; overflow-wrap:anywhere }
+    .channel-group { display:block; color:var(--muted); font-size:12px; margin-top:2px }
+    .main { min-width:0 }
+    .video-wrap { background:#000; border-radius:15px 15px 0 0; overflow:hidden; aspect-ratio:16/9; position:relative }
+    video { display:block; width:100%; height:100%; background:#000 }
+    .player-meta { padding:15px 17px; display:flex; gap:14px; align-items:center; justify-content:space-between; flex-wrap:wrap; border-bottom:1px solid var(--line) }
+    .now-title { font-size:19px; font-weight:700; margin:0 }
+    .now-sub { color:var(--muted); font-size:13px; margin-top:3px }
+    .player-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap }
+    .player-actions button { padding:8px 11px }
+    .status { padding:12px 16px; color:var(--muted); font-size:13px; min-height:44px }
+    .status.error { color:var(--danger) }
+    .status.good { color:var(--good) }
+    .catchup-panel { margin-top:16px; padding:16px }
+    .catchup-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:12px }
+    .catchup-head h2 { margin:0; font-size:18px }
+    .catchup-tools { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+    .catchup-tools select { min-width:170px }
+    #programmeList { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:9px; max-height:360px; overflow:auto }
+    .programme-card { text-align:left; display:block; min-width:0; padding:12px; background:#101a2d }
+    .programme-card .programme-title { display:block; font-weight:650; overflow-wrap:anywhere }
+    .programme-card .programme-time { display:block; margin-top:5px; color:var(--muted); font-size:12px }
+    .programme-empty { grid-column:1/-1; color:var(--muted); padding:16px 4px }
+    .help { margin-top:16px; padding:14px 16px; color:var(--muted); font-size:13px; line-height:1.55 }
+    .help strong { color:var(--text) }
+    a { color:#9ec3ff }
+    .empty { color:var(--muted); text-align:center; padding:35px 15px }
+    @media(max-width:850px) { .shell{padding:14px} .layout{grid-template-columns:1fr} #channels{max-height:38vh} }
   </style>
 </head>
 <body>
-  <h1>DASH Player</h1>
+  <div class="shell">
+    <header>
+      <div>
+        <h1>Current Programme TV</h1>
+        <p class="sub">Browser player for your Cloudflare Worker M3U playlist</p>
+      </div>
+      <div id="connectionState" class="sub">Not connected</div>
+    </header>
 
-  <div class="controls">
-    <label>
-      Worker URL
-      <input
-        id="worker"
-        type="url"
-        value="https://drmmtestttwhithgithub.exp12mt.workers.dev"
-        placeholder="https://worker.example.com"
-      >
-    </label>
+    <section class="connection" aria-label="Worker connection">
+      <input id="workerUrl" type="url" placeholder="https://your-worker.your-subdomain.workers.dev" autocomplete="url">
+      <button id="connectBtn" class="primary">Load playlist</button>
+    </section>
 
-    <label>
-      Channel
-      <input
-        id="channel"
-        type="text"
-        inputmode="numeric"
-        value="1"
-        placeholder="Channel number"
-      >
-    </label>
+    <div class="notice">
+      <strong>DRM note:</strong> this playlist contains Widevine-protected channels. The browser needs Widevine support, and the provider must supply a currently valid licence URL that permits browser licence requests. The original playlist contains an <code>expires=1758866881</code> licence timestamp (26 Sep 2025), which is already in the past; encrypted channels may fail until the provider supplies a current licence configuration.
+    </div>
 
-    <button id="play" type="button">Load stream</button>
+    <main class="layout">
+      <aside class="panel">
+        <div class="panel-head">
+          <input id="search" type="search" placeholder="Search channels…" aria-label="Search channels">
+          <select id="groupFilter" aria-label="Filter channel group"><option value="">All groups</option></select>
+          <span id="channelCount">0 channels</span>
+        </div>
+        <div id="channels"><div class="empty">Enter your Worker URL and load the playlist.</div></div>
+      </aside>
+
+      <section class="main panel">
+        <div class="video-wrap"><video id="video" controls playsinline></video></div>
+        <div class="player-meta">
+          <div>
+            <div id="currentName" class="now-title">Choose a channel</div>
+            <div id="currentProgramme" class="now-sub">The current programme will appear here when EPG data is available.</div>
+          </div>
+          <div class="player-actions">
+            <button id="playBtn" class="primary" disabled>Play</button>
+            <button id="stopBtn" disabled>Stop</button>
+          </div>
+        </div>
+        <div id="status" class="status" role="status" aria-live="polite">Ready.</div>
+      </section>
+    </main>
+
+    <section id="catchupPanel" class="panel catchup-panel" aria-label="Catch-up programmes">
+      <div class="catchup-head">
+        <div>
+          <h2>Catch-up TV</h2>
+          <div class="now-sub">Choose a previous programme to play it from its scheduled start to end.</div>
+        </div>
+        <div class="catchup-tools">
+          <select id="catchupDate" aria-label="Filter catch-up date" disabled>
+            <option value="">All available dates</option>
+          </select>
+          <button id="refreshGuideBtn" disabled>Refresh guide</button>
+        </div>
+      </div>
+      <div id="programmeList"><div class="programme-empty">Load the playlist and select a channel to view catch-up programmes.</div></div>
+    </section>
+
+    <section class="panel help">
+      <strong>How to use:</strong> deploy your Worker, paste its base URL above (without <code>/playlist.m3u</code>), and select <strong>Load playlist</strong>. Choose a channel, then press Play for live TV. The Catch-up TV panel lists completed programmes found in the EPG (up to the channel's catch-up window); select a programme to play its full scheduled time range through the Worker. <br>
+      <strong>Browser:</strong> use a current Chrome or Edge browser with Widevine enabled. This file is best hosted over HTTPS (for example, Cloudflare Pages), rather than opened as a local file. The browser uses its own User-Agent; web pages cannot override the restricted <code>User-Agent</code> header. The Worker adds the configured upstream headers to MPD and segment requests.
+    </section>
   </div>
 
-  <div id="status">Enter the Worker URL and channel, then press Load stream.</div>
-  <div id="player"></div>
-
   <script>
-    const workerInput = document.getElementById("worker");
-    const channelInput = document.getElementById("channel");
-    const playButton = document.getElementById("play");
-    const statusElement = document.getElementById("status");
+  (() => {
+    const $ = (id) => document.getElementById(id);
+    const workerInput = $('workerUrl');
+    const connectBtn = $('connectBtn');
+    const channelsEl = $('channels');
+    const searchEl = $('search');
+    const groupFilter = $('groupFilter');
+    const countEl = $('channelCount');
+    const statusEl = $('status');
+    const video = $('video');
+    const currentName = $('currentName');
+    const currentProgramme = $('currentProgramme');
+    const playBtn = $('playBtn');
+    const stopBtn = $('stopBtn');
+    const connectionState = $('connectionState');
+    const catchupDate = $('catchupDate');
+    const refreshGuideBtn = $('refreshGuideBtn');
+    const programmeList = $('programmeList');
 
-    let jwPlayerInstance = null;
+    let workerBase = '';
+    let channels = [];
+    let selected = null;
+    let dashPlayer = null;
+    let catchupProgrammes = [];
+    let guideRequestToken = 0;
 
-    function setStatus(message) {
-      statusElement.textContent = message;
+    workerInput.value = new URLSearchParams(location.search).get('worker') || localStorage.getItem('tvWorkerBase') || '';
+
+    function setStatus(message, kind = '') {
+      statusEl.textContent = message;
+      statusEl.className = `status ${kind}`.trim();
     }
 
-    async function loadStream() {
-      const workerUrl = workerInput.value.trim().replace(/\/+$/, "");
-      const channel = channelInput.value.trim();
-
-      if (!/^https?:\/\//i.test(workerUrl)) {
-        setStatus("Error: Enter a valid HTTP or HTTPS Worker URL.");
-        return;
+    function normalizeWorkerBase(value) {
+      const url = new URL(value.trim());
+      if (url.protocol !== 'https:' && url.hostname !== 'localhost') {
+        throw new Error('Use your HTTPS Cloudflare Worker URL.');
       }
+      url.pathname = url.pathname.replace(/\/+$/, '');
+      url.search = '';
+      url.hash = '';
+      return url.origin + (url.pathname === '/' ? '' : url.pathname);
+    }
 
-      if (!/^\d{1,6}$/.test(channel)) {
-        setStatus("Error: Channel must contain 1 to 6 digits.");
-        return;
-      }
+    function parseAttributes(text) {
+      const attrs = {};
+      for (const match of text.matchAll(/([\w-]+)="([^"]*)"/g)) attrs[match[1]] = match[2];
+      return attrs;
+    }
 
-      if (typeof jwplayer !== "function") {
-        setStatus("Error: JW Player failed to load.");
-        return;
-      }
-
-      setStatus("Requesting stream information…");
-
-      try {
-        const initUrl =
-          `${workerUrl}/init?id=${encodeURIComponent(channel)}`;
-
-        const response = await fetch(initUrl, {
-          method: "GET",
-          headers: {
-            "Accept": "application/json"
-          }
-        });
-
-        const text = await response.text();
-
-        if (!response.ok) {
-          throw new Error(
-            `Worker returned HTTP ${response.status}: ${text}`
-          );
+    function parsePlaylist(text, base) {
+      const out = [];
+      let current = null;
+      for (const rawLine of text.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        if (line.startsWith('#EXTINF:')) {
+          const comma = line.indexOf(',');
+          const header = comma >= 0 ? line.slice(0, comma) : line;
+          const label = comma >= 0 ? line.slice(comma + 1).trim() : '';
+          const attrs = parseAttributes(header);
+          current = {
+            name: label || attrs['tvg-name'] || `Channel ${out.length + 1}`,
+            tvgName: attrs['tvg-name'] || label,
+            tvgId: attrs['tvg-id'] || '',
+            logo: attrs['tvg-logo'] || '',
+            group: attrs['group-title'] || 'Other',
+            licenseType: '',
+            licenseKey: '',
+            streamUrl: '',
+            proxyId: '',
+            catchup: attrs.catchup || '',
+            catchupDays: Math.max(1, Math.min(7, Number(attrs['catchup-days'] || 3)))
+          };
+          continue;
         }
-
-        let config;
+        if (!current) continue;
+        if (line.startsWith('#KODIPROP:')) {
+          const prop = line.slice('#KODIPROP:'.length);
+          if (prop.startsWith('inputstream.adaptive.license_type=')) {
+            current.licenseType = prop.split('=').slice(1).join('=').trim();
+          }
+          if (prop.startsWith('inputstream.adaptive.license_key=')) {
+            current.licenseKey = prop.split('=').slice(1).join('=').trim();
+          }
+          continue;
+        }
+        if (line.startsWith('#')) continue;
+        const streamPart = line.split('|', 1)[0].trim();
         try {
-          config = JSON.parse(text);
-        } catch {
-          throw new Error("Worker did not return valid JSON.");
-        }
+          current.streamUrl = new URL(streamPart, base).toString();
+          const m = current.streamUrl.match(/\/stream\/(\d+)\/manifest\.mpd/i) || current.streamUrl.match(/\/Ch(\d+)\/out\/manifest\.mpd/i);
+          current.proxyId = m ? m[1] : '';
+          if (current.streamUrl && current.proxyId) out.push(current);
+        } catch (_) { /* skip malformed entry */ }
+        current = null;
+      }
+      return out;
+    }
 
-        if (!config.mpd || !config.license) {
-          throw new Error(
-            "Worker response must contain both mpd and license URLs."
-          );
-        }
+    function getLicenseUrl(raw) {
+      if (!raw) return '';
+      // Kodi appends pipe-delimited properties after the actual licence URL.
+      const urlPart = raw.split('|')[0].trim();
+      try { return new URL(urlPart).toString(); } catch (_) { return ''; }
+    }
 
-        if (jwPlayerInstance) {
-          jwPlayerInstance.remove();
-          jwPlayerInstance = null;
-        }
+    function licenceExpiry(url) {
+      try {
+        const value = new URL(url).searchParams.get('expires');
+        if (!value || !/^\d+$/.test(value)) return null;
+        return new Date(Number(value) * 1000);
+      } catch (_) { return null; }
+    }
 
-        jwPlayerInstance = jwplayer("player").setup({
-          width: "100%",
-          aspectratio: "16:9",
-          autostart: false,
-          muted: false,
-          preload: "metadata",
-
-          sources: [{
-            file: config.mpd,
-            type: "dash"
-          }],
-
-          drm: {
-            widevine: {
-              url: config.license,
-              "withCredentials": false
-            }
-          }
+    async function loadPlaylist() {
+      let base;
+      try { base = normalizeWorkerBase(workerInput.value); }
+      catch (error) { setStatus(error.message, 'error'); return; }
+      workerBase = base;
+      localStorage.setItem('tvWorkerBase', workerBase);
+      connectBtn.disabled = true;
+      connectionState.textContent = 'Connecting…';
+      setStatus('Fetching /playlist.m3u from your Worker…');
+      try {
+        const response = await fetch(`${workerBase}/playlist.m3u`, {
+          method: 'GET', cache: 'no-store', headers: { 'Accept': 'application/vnd.apple.mpegurl, text/plain;q=0.9, */*;q=0.8' }
         });
-
-        jwPlayerInstance.on("ready", () => {
-          setStatus("Player ready.");
-        });
-
-        jwPlayerInstance.on("play", () => {
-          setStatus("Playing.");
-        });
-
-        jwPlayerInstance.on("complete", () => {
-          setStatus("Playback complete.");
-        });
-
-        jwPlayerInstance.on("pause", () => {
-          setStatus("Paused.");
-        });
-
-        jwPlayerInstance.on("setupError", event => {
-          console.error("JW setupError:", event);
-          setStatus(
-            `Setup error: ${event.message || "Unable to initialize the player"}`
-          );
-        });
-
-        jwPlayerInstance.on("error", event => {
-          console.error("JW error:", event);
-          setStatus(
-            `Playback error: ${event.message || "Check the browser console"}`
-          );
-        });
-
+        if (!response.ok) throw new Error(`Worker returned HTTP ${response.status}. Check the Worker deployment and URL.`);
+        const text = await response.text();
+        if (!text.startsWith('#EXTM3U')) throw new Error('The Worker response is not an M3U playlist.');
+        channels = parsePlaylist(text, workerBase);
+        if (!channels.length) throw new Error('No playable channel URLs were found in the playlist.');
+        renderGroups();
+        renderChannels();
+        connectionState.textContent = `Connected · ${channels.length} channels`;
+        setStatus(`Loaded ${channels.length} channels. Select a channel to begin.`, 'good');
+        playBtn.disabled = false;
+        stopBtn.disabled = false;
       } catch (error) {
-        console.error(error);
-        setStatus(`Error: ${error.message}`);
+        connectionState.textContent = 'Connection failed';
+        setStatus(`${error.message} If this is a CORS error, host this page over HTTPS and confirm the Worker returns Access-Control-Allow-Origin.`, 'error');
+        channels = [];
+        renderChannels();
+      } finally {
+        connectBtn.disabled = false;
       }
     }
 
-    playButton.addEventListener("click", loadStream);
-
-    channelInput.addEventListener("keydown", event => {
-      if (event.key === "Enter") {
-        loadStream();
+    function renderGroups() {
+      const groups = [...new Set(channels.map(c => c.group))].sort((a,b) => a.localeCompare(b));
+      groupFilter.innerHTML = '<option value="">All groups</option>';
+      for (const group of groups) {
+        const option = document.createElement('option');
+        option.value = group;
+        option.textContent = group;
+        groupFilter.appendChild(option);
       }
+    }
+
+    function renderChannels() {
+      const query = searchEl.value.trim().toLowerCase();
+      const group = groupFilter.value;
+      const visible = channels.filter(c => (!group || c.group === group) &&
+        `${c.name} ${c.tvgName} ${c.group}`.toLowerCase().includes(query));
+      countEl.textContent = `${visible.length} / ${channels.length}`;
+      channelsEl.replaceChildren();
+      if (!visible.length) {
+        const empty = document.createElement('div');
+        empty.className = 'empty';
+        empty.textContent = channels.length ? 'No channels match your search.' : 'Load your Worker playlist to display channels.';
+        channelsEl.appendChild(empty);
+        return;
+      }
+      for (const channel of visible) {
+        const button = document.createElement('button');
+        button.className = 'channel' + (selected === channel ? ' active' : '');
+        button.type = 'button';
+        const img = document.createElement('img');
+        img.className = 'logo';
+        img.alt = '';
+        img.loading = 'lazy';
+        img.src = channel.logo || '';
+        img.onerror = () => { img.style.visibility = 'hidden'; };
+        const text = document.createElement('span');
+        const name = document.createElement('span');
+        name.className = 'channel-name';
+        name.textContent = channel.name;
+        const category = document.createElement('span');
+        category.className = 'channel-group';
+        category.textContent = channel.group;
+        text.append(name, category);
+        button.append(img, text);
+        button.addEventListener('click', () => selectChannel(channel, true));
+        channelsEl.appendChild(button);
+      }
+    }
+
+    async function updateProgramme(channel) {
+      currentProgramme.textContent = 'Checking current programme…';
+      try {
+        const response = await fetch(`${workerBase}/nowinfo/${encodeURIComponent(channel.proxyId)}`, { cache: 'no-store' });
+        if (!response.ok) throw new Error(`EPG lookup returned HTTP ${response.status}`);
+        const info = await response.json();
+        const p = info.currentProgramme;
+        if (p) {
+          const start = new Date(p.start).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+          const stop = new Date(p.stop).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+          currentProgramme.textContent = `${p.title || 'Current programme'} · ${start}–${stop}`;
+        } else {
+          currentProgramme.textContent = info.matchedEpgChannelId
+            ? 'No programme is listed as airing now.'
+            : 'No matching EPG channel ID was found for this channel.';
+        }
+      } catch (error) {
+        currentProgramme.textContent = `Programme information unavailable: ${error.message}`;
+      }
+    }
+
+    function localDateKey(value) {
+      const d = value instanceof Date ? value : new Date(value);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function showProgrammeEmpty(message) {
+      programmeList.replaceChildren();
+      const empty = document.createElement('div');
+      empty.className = 'programme-empty';
+      empty.textContent = message;
+      programmeList.appendChild(empty);
+    }
+
+    function renderCatchupProgrammes() {
+      const selectedDate = catchupDate.value;
+      const visible = catchupProgrammes.filter(p => !selectedDate || localDateKey(p.start) === selectedDate);
+      programmeList.replaceChildren();
+      if (!visible.length) {
+        showProgrammeEmpty(selectedDate ? 'No catch-up programmes are listed for this date.' : 'No completed programmes were found in the EPG catch-up window. The EPG must include past listings, and the provider must have catch-up available.');
+        return;
+      }
+      for (const p of visible) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'programme-card';
+        const title = document.createElement('span');
+        title.className = 'programme-title';
+        title.textContent = p.title || 'Untitled programme';
+        const time = document.createElement('span');
+        time.className = 'programme-time';
+        const start = new Date(p.start);
+        const stop = new Date(p.stop);
+        time.textContent = `${start.toLocaleDateString()} · ${start.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}–${stop.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}`;
+        button.append(title, time);
+        button.addEventListener('click', () => playCatchup(selected, p));
+        programmeList.appendChild(button);
+      }
+    }
+
+    async function loadCatchupGuide(channel) {
+      const token = ++guideRequestToken;
+      catchupProgrammes = [];
+      catchupDate.innerHTML = '<option value="">All available dates</option>';
+      if (!channel || !channel.catchup) {
+        catchupDate.disabled = true;
+        refreshGuideBtn.disabled = true;
+        showProgrammeEmpty('Catch-up is not enabled for this channel in the supplied M3U playlist.');
+        return;
+      }
+      catchupDate.disabled = true;
+      refreshGuideBtn.disabled = true;
+      showProgrammeEmpty('Loading catch-up guide…');
+      try {
+        const days = channel.catchupDays || 3;
+        const response = await fetch(`${workerBase}/programmes/${encodeURIComponent(channel.proxyId)}?days=${days}`, { cache: 'no-store' });
+        if (!response.ok) throw new Error(`Catch-up guide returned HTTP ${response.status}`);
+        const data = await response.json();
+        if (token !== guideRequestToken) return;
+        catchupProgrammes = Array.isArray(data.programmes) ? data.programmes : [];
+        const dates = [...new Set(catchupProgrammes.map(p => localDateKey(p.start)))];
+        for (const key of dates) {
+          const option = document.createElement('option');
+          option.value = key;
+          const date = new Date(`${key}T12:00:00`);
+          option.textContent = date.toLocaleDateString([], {weekday:'short', month:'short', day:'numeric', year:'numeric'});
+          catchupDate.appendChild(option);
+        }
+        catchupDate.disabled = dates.length === 0;
+        refreshGuideBtn.disabled = false;
+        renderCatchupProgrammes();
+      } catch (error) {
+        if (token !== guideRequestToken) return;
+        showProgrammeEmpty(`Could not load catch-up guide: ${error.message}. Confirm that the updated Worker is deployed.`);
+        refreshGuideBtn.disabled = false;
+      }
+    }
+
+    function playCatchup(channel, programme) {
+      if (!channel || !programme || !Number.isFinite(Number(programme.beginUnix)) || !Number.isFinite(Number(programme.endUnix))) {
+        setStatus('This EPG entry does not contain a valid programme time range.', 'error');
+        return;
+      }
+      const begin = Math.floor(Number(programme.beginUnix));
+      const end = Math.floor(Number(programme.endUnix));
+      if (end <= begin) {
+        setStatus('The selected programme has an invalid time range.', 'error');
+        return;
+      }
+      const archiveUrl = `${workerBase}/stream/${encodeURIComponent(channel.proxyId)}/${encodeURIComponent(begin)}/${encodeURIComponent(end)}/manifest.mpd`;
+      currentName.textContent = `${channel.name} · Catch-up`;
+      const startLabel = new Date(programme.start).toLocaleString();
+      const stopLabel = new Date(programme.stop).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+      currentProgramme.textContent = `${programme.title || 'Programme'} · ${startLabel}–${stopLabel}`;
+      try {
+        createPlayer(channel, archiveUrl);
+        const result = video.play();
+        if (result && typeof result.catch === 'function') {
+          result.catch(() => setStatus('Catch-up stream loaded. Press Play to start.', ''));
+        }
+        setStatus(`Loading catch-up: ${programme.title || 'programme'}…`, 'good');
+      } catch (error) {
+        setStatus(error.message, 'error');
+      }
+    }
+
+    function createPlayer(channel, playbackUrl = channel.streamUrl) {
+      if (!window.dashjs) throw new Error('dash.js did not load. Check your internet connection or the CDN script.');
+      if (dashPlayer) {
+        try { dashPlayer.reset(); } catch (_) {}
+        dashPlayer = null;
+      }
+      dashPlayer = dashjs.MediaPlayer().create();
+      dashPlayer.updateSettings({
+        debug: { logLevel: dashjs.Debug.LOG_LEVEL_WARNING },
+        streaming: { lowLatencyEnabled: false }
+      });
+      const licenceUrl = getLicenseUrl(channel.licenseKey);
+      if (channel.licenseType.includes('widevine') && licenceUrl) {
+        dashPlayer.setProtectionData({
+          'com.widevine.alpha': { serverURL: licenceUrl }
+        });
+        const expiry = licenceExpiry(licenceUrl);
+        if (expiry && expiry.getTime() < Date.now()) {
+          setStatus(`Starting ${channel.name}. Warning: this playlist's DRM licence URL expired on ${expiry.toLocaleString()}; the provider may need to issue a current URL.`, 'error');
+        }
+      }
+      dashPlayer.on(dashjs.MediaPlayer.events.ERROR, (event) => {
+        const detail = event && event.error ? `${event.error}: ${event.message || ''}` : (event && event.message) || 'Unknown DASH error';
+        setStatus(`Playback error: ${detail}. For encrypted channels, verify Widevine availability, current licence validity and licence-server CORS/authorization.`, 'error');
+      });
+      dashPlayer.on(dashjs.MediaPlayer.events.STREAM_INITIALIZED, () => {
+        setStatus(`Stream initialized: ${channel.name}. Press Play if playback did not start automatically.`, 'good');
+      });
+      dashPlayer.initialize(video, playbackUrl, false);
+    }
+
+    async function selectChannel(channel, autoplay) {
+      selected = channel;
+      currentName.textContent = channel.name;
+      renderChannels();
+      updateProgramme(channel);
+      loadCatchupGuide(channel);
+      try {
+        createPlayer(channel);
+        if (autoplay) {
+          const result = video.play();
+          if (result && typeof result.catch === 'function') {
+            result.catch(() => setStatus('Stream loaded. Press Play to start (the browser may block autoplay).', ''));
+          }
+        } else {
+          setStatus(`Loaded ${channel.name}. Press Play to start.`, 'good');
+        }
+      } catch (error) {
+        setStatus(error.message, 'error');
+      }
+    }
+
+    function stopPlayback() {
+      if (dashPlayer) {
+        try { dashPlayer.reset(); } catch (_) {}
+        dashPlayer = null;
+      }
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+      setStatus('Playback stopped.');
+    }
+
+    connectBtn.addEventListener('click', loadPlaylist);
+    searchEl.addEventListener('input', renderChannels);
+    groupFilter.addEventListener('change', renderChannels);
+    catchupDate.addEventListener('change', renderCatchupProgrammes);
+    refreshGuideBtn.addEventListener('click', () => { if (selected) loadCatchupGuide(selected); });
+    playBtn.addEventListener('click', () => {
+      if (!selected) { setStatus('Select a channel first.', 'error'); return; }
+      selectChannel(selected, true);
     });
+    stopBtn.addEventListener('click', stopPlayback);
+    workerInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') loadPlaylist(); });
+
+    if (workerInput.value) loadPlaylist();
+  })();
   </script>
 </body>
 </html>
